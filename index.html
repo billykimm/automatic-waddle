@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #ffffff;
+            color: #000000;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 10vh 20px;
+            margin: 0;
+        }
+        
+        .container {
+            width: 100%;
+            max-width: 650px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .controls {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            width: 100%;
+        }
+
+        .row {
+            display: flex;
+            gap: 8px;
+            width: 100%;
+        }
+
+        input[type="text"], input[type="password"] {
+            padding: 14px 16px;
+            border: 1px solid #e0e0e0;
+            border-radius: 6px;
+            font-size: 15px;
+            outline: none;
+            transition: border-color 0.2s ease;
+        }
+
+        input[type="text"] {
+            flex: 1;
+        }
+
+        input[type="password"] {
+            flex: 1;
+        }
+
+        input:focus {
+            border-color: #000000;
+        }
+
+        select, button {
+            padding: 14px 20px;
+            border: 1px solid #e0e0e0;
+            border-radius: 6px;
+            font-size: 15px;
+            background: #ffffff;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        button {
+            background: #000000;
+            color: #ffffff;
+            border: 1px solid #000000;
+            font-weight: 500;
+        }
+
+        button:hover {
+            background: #333333;
+            border-color: #333333;
+        }
+
+        #result-container {
+            width: 100%;
+            display: flex;
+            justify-content: center;
+            margin-top: 10px;
+        }
+
+        img {
+            max-width: 100%;
+            border-radius: 6px;
+            display: none;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+        }
+
+        .status {
+            display: none;
+            color: #888888;
+            font-size: 14px;
+            text-align: center;
+            margin-top: 20px;
+            font-weight: 500;
+        }
+
+        .status.error {
+            color: #d93025;
+        }
+        
+        @media (max-width: 500px) {
+            .row {
+                flex-direction: column;
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <div class="controls">
+            <div class="row">
+                <input type="text" id="prompt" placeholder="Enter image prompt..." autocomplete="off">
+            </div>
+            <div class="row">
+                <select id="model">
+                    <option value="turbo">Turbo</option>
+                    <option value="flux">Flux (Free)</option>
+                </select>
+                <input type="password" id="apiKey" placeholder="API Key (Optional)" autocomplete="off">
+                <button onclick="generate()">Generate</button>
+            </div>
+        </div>
+        
+        <div class="status" id="status">Generating...</div>
+        
+        <div id="result-container">
+            <img id="image" alt="Generated Output">
+        </div>
+    </div>
+
+    <script>
+        // The free, no-API-key fallback cooker
+        function triggerFreeFallback(prompt, seed, img, status) {
+            const encodedPrompt = encodeURIComponent(prompt);
+            const fallbackUrl = `https://image.pollinations.ai/prompt/${encodedPrompt}?seed=${seed}&nologo=true&model=flux`;
+            
+            img.src = fallbackUrl;
+            
+            img.onload = () => {
+                img.style.display = 'block';
+                status.style.display = 'none';
+            };
+            
+            img.onerror = () => {
+                status.innerText = 'Failed to load image entirely.';
+                status.className = 'status error';
+            };
+        }
+
+        async function generate() {
+            const prompt = document.getElementById('prompt').value.trim();
+            const model = document.getElementById('model').value;
+            const apiKey = document.getElementById('apiKey').value.trim();
+            const img = document.getElementById('image');
+            const status = document.getElementById('status');
+
+            if (!prompt) return;
+
+            // Reset UI
+            img.style.display = 'none';
+            status.style.display = 'block';
+            status.className = 'status'; 
+            status.innerText = 'Generating...';
+
+            const encodedPrompt = encodeURIComponent(prompt);
+            const seed = Math.floor(Math.random() * 9999999);
+            const url = `https://image.pollinations.ai/prompt/${encodedPrompt}?seed=${seed}&nologo=true&model=${model}`;
+
+            if (model === 'turbo') {
+                if (!apiKey) {
+                    status.className = 'status error';
+                    status.innerText = "No API key provided. Falling back to free tier (Flux)...";
+                    
+                    // Wait a second so the user knows what happened, then cook
+                    setTimeout(() => {
+                        status.className = 'status';
+                        status.innerText = 'Generating fallback...';
+                        triggerFreeFallback(prompt, seed, img, status);
+                    }, 1500);
+                    return;
+                }
+
+                try {
+                    // Fetch using the provided API key
+                    const response = await fetch(url, {
+                        headers: {
+                            'Authorization': `Bearer ${apiKey}`
+                        }
+                    });
+                    
+                    if (!response.ok) {
+                        throw new Error(response.status);
+                    }
+
+                    const blob = await response.blob();
+                    
+                    // Clean up previous blobs to prevent memory leaks
+                    if (img.src.startsWith('blob:')) URL.revokeObjectURL(img.src);
+                    
+                    img.src = URL.createObjectURL(blob);
+                    img.style.display = 'block';
+                    status.style.display = 'none';
+
+                } catch (error) {
+                    console.error("API Error:", error);
+                    status.className = 'status error';
+                    
+                    let errorMessage = "API failed.";
+                    if (error.message === '401') errorMessage = "Invalid API Key (401)!";
+                    if (error.message === '402') errorMessage = "Out of credits (402)!";
+                    if (error.message === '429') errorMessage = "Rate limited (429)!";
+                    
+                    status.innerText = `${errorMessage} Falling back to free tier...`;
+
+                    setTimeout(() => {
+                        status.className = 'status';
+                        status.innerText = 'Generating fallback...';
+                        triggerFreeFallback(prompt, seed, img, status);
+                    }, 1500);
+                }
+            } else {
+                // Flux model selected - Bypass API entirely and just cook 
+                triggerFreeFallback(prompt, seed, img, status);
+            }
+        }
+
+        // Trigger generation on 'Enter' key press in either input field
+        document.getElementById('prompt').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') generate();
+        });
+        
+        document.getElementById('apiKey').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') generate();
+        });
+    </script>
+</body>
+</html>
